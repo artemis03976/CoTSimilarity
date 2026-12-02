@@ -6,13 +6,14 @@ import torch
 from torch.utils.data import Dataset
 
 from .io import read_records
-from .prompts import build_prompt
+from .prompts import build_prompt, inference_instruction_placement
 
 
 class PromptEncoder:
     def __init__(self, tokenizer, max_length=2048):
         self.tokenizer = tokenizer
         self.max_length = max_length
+        self.instruction_placement = inference_instruction_placement(tokenizer.name_or_path)
         self.pad_token_id = tokenizer.pad_token_id
         if self.pad_token_id is None:
             self.pad_token_id = tokenizer.eos_token_id
@@ -23,7 +24,8 @@ class PromptEncoder:
         return self.tokenizer.encode(text, add_special_tokens=False)
 
     def prompt_ids(self, problem):
-        return self.token_ids(build_prompt(self.tokenizer, problem))
+        prompt = build_prompt(self.tokenizer, problem, instruction_placement=self.instruction_placement)
+        return self.token_ids(prompt)
 
     def pad(self, token_ids):
         ids = token_ids[:self.max_length]

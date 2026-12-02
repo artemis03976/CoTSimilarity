@@ -1,0 +1,45 @@
+# Experiment settings; CLI arguments override these values.
+method: dspr
+common:
+  model_name: microsoft/phi-4
+  seed: 42
+  folds: [0, 1, 2, 3, 4]
+  gpus: auto
+  problem_dataset: data/canonical_math_paired.jsonl
+  fold_root: output/phi-4/kfold
+  max_seq_length: 2048
+  checkpoint_root: checkpoints/phi4_staged_kfold_seed42
+  result_root: output/phi4_staged_kfold_seed42
+  context_layer_idx: 15
+  prefix_length: 15
+  router_intermediate_dim: 64
+  router_dropout: 0.1
+training:
+  # 14B backbone on a 48 GB GPU, with 16 examples per optimizer step.
+  batch_size: 1
+  gradient_accumulation_steps: 16
+  max_grad_norm: 1.0
+  warmup_ratio: 0.05
+  logging_steps: 10
+  save_total_limit: 3
+  early_stopping_threshold: 0.0
+  gradient_checkpointing: true
+  router_learning_rate: 1.0e-05
+  prefix_learning_rate: 4.0e-05
+  router_weight_decay: 0.001
+  prefix_weight_decay: 0.0
+  router_target_smoothing: 0.05
+  router_epochs: 20
+  prefix_epochs: 15
+  prefix_trajectory_sampling: flat
+  router_early_stopping_patience: 3
+  prefix_early_stopping_patience: 3
+inference:
+  temperature: 0.0
+  top_p: 1.0
+  samples_per_problem: 1
+  max_new_tokens: 2048
+  checkpoint_selection: best
+aggregation:
+  bootstrap_samples: 10000
+  bootstrap_seed: 42

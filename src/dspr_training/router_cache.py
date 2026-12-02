@@ -13,17 +13,20 @@ from tqdm import tqdm
 from .dataset import RouterPromptDataset, router_prompt_key
 
 
-def _metadata(model, max_length: int) -> dict:
+def _metadata(model, max_length: int, instruction_placement: str) -> dict:
     return {
         'model_name': model.config.model_name,
         'context_layer_idx': model.context_encoder.layer_idx,
         'max_seq_length': int(max_length),
+        'instruction_placement': instruction_placement,
     }
 
 
 def _read_cache(path: Path, metadata: dict, dataset: RouterPromptDataset):
     payload = torch.load(path, map_location='cpu')
-    if payload.get('metadata') != metadata:
+    # Caches written before placement was recorded always used the system prefix.
+    saved_metadata = {'instruction_placement': 'system_prefix', **payload['metadata']}
+    if saved_metadata != metadata:
         raise ValueError('cache metadata does not match the current model/configuration')
     keys = [tuple(key) for key in payload['keys']]
     expected = [router_prompt_key(item) for item in dataset.data]
@@ -46,7 +49,7 @@ def load_or_build_router_context_cache(
 ):
     """Return ``prompt_key -> context`` and persist it for later runs."""
     dataset = RouterPromptDataset(problem_dataset, tokenizer, max_length)
-    metadata = _metadata(model, max_length)
+    metadata = _metadata(model, max_length, dataset.encoder.instruction_placement)
     cache_path = Path(cache_path)
     if cache_path.is_file():
         contexts = _read_cache(cache_path, metadata, dataset)

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build Qwen DSPR K-fold data using the shared GED trajectory selector.
+"""Build model-specific DSPR K-fold data using the shared GED trajectory selector.
 
 The outer folds cover every raw problem group. Prefix trajectories come only
 from dspr_dataset.data_filter, using the saved eligibility protocol and GED
@@ -215,18 +215,19 @@ def write_balance_csv(
                 )
 
 
-def build_qwen_folds(
+def build_folds(
     raw_records: list[dict[str, Any]],
     training_rows: list[dict[str, Any]],
     eligibility: dict[str, set[int]],
     splits: dict[int, dict[str, list[int]]],
-    qwen_root: Path,
+    kfold_root: Path,
+    model_name: str,
 ) -> dict[str, Any]:
     raw_by_id = {normalise_id(record["problem_id"]): record for record in raw_records}
     fold_summaries = []
 
     for fold, fold_split in splits.items():
-        fold_root = qwen_root / f"fold_{fold}"
+        fold_root = kfold_root / f"fold_{fold}"
         status = split_status(splits, fold)
         for split_name, ids in fold_split.items():
             write_json(fold_root / f"{split_name}_ids.json", eligible_slices(ids, eligibility))
@@ -261,7 +262,7 @@ def build_qwen_folds(
         )
 
     return {
-        "model": "qwen-2.5",
+        "model": model_name,
         "training_records": len(training_rows),
         "training_pairs": len({(row["problem_id"], row["variant_type"]) for row in training_rows}),
         "folds": fold_summaries,
@@ -271,7 +272,7 @@ def build_qwen_folds(
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--raw-data", required=True, help="Nested raw all_records.jsonl")
-    parser.add_argument("--eligible", required=True, help="Single Qwen eligibility JSON manifest")
+    parser.add_argument("--eligible", required=True, help="Model-specific eligibility JSON manifest")
     parser.add_argument(
         "--ged-results",
         help="GED JSONL source; defaults to the source recorded in --eligible",
@@ -279,7 +280,7 @@ def main() -> None:
     parser.add_argument(
         "--output-root",
         default="output/qwen-2.5",
-        help="Qwen output directory; folds are written under <output-root>/kfold",
+        help="Model output directory; folds are written under <output-root>/kfold",
     )
     parser.add_argument("--k", type=int, default=5)
     parser.add_argument("--seed", type=int, default=42)
@@ -296,14 +297,15 @@ def main() -> None:
     raw_path = Path(args.raw_data)
     eligibility_path = Path(args.eligible)
     output_root = Path(args.output_root)
-    qwen_root = output_root / "kfold"
-    if qwen_root.exists() and any(qwen_root.iterdir()):
-        raise FileExistsError(f"Existing folds are preserved: {qwen_root}. Choose a new --output-root.")
+    fold_root = output_root / "kfold"
+    if fold_root.exists() and any(fold_root.iterdir()):
+        raise FileExistsError(f"Existing folds are preserved: {fold_root}. Choose a new --output-root.")
     raw_records = load_raw_records(raw_path)
     metadata = load_raw_metadata(raw_records)
     raw_ids = sorted(metadata)
     curation = load_filtered_trajectories(eligibility_path, args.ged_results)
     eligibility_payload = curation["eligibility"]
+    model_name = eligibility_payload.get("model", "qwen-2.5")
     eligibility = {
         variant: set(eligibility_payload["problem_ids"][variant]) for variant in VARIANTS
     }
@@ -325,14 +327,15 @@ def main() -> None:
         args.validation_buckets,
     )
 
-    qwen_summary = build_qwen_folds(
+    summary = build_folds(
         raw_records,
         curation["selected"],
         eligibility,
         splits,
-        qwen_root,
+        fold_root,
+        model_name,
     )
-    qwen_summary["filter_stats"] = curation["stats"]
+    summary["filter_stats"] = curation["stats"]
 
     assignments = []
     for pid in raw_ids:
@@ -348,15 +351,15 @@ def main() -> None:
                 },
             }
         )
-    write_jsonl(qwen_root / "fold_assignments.jsonl", assignments)
-    write_balance_csv(qwen_root / "fold_balance.csv", splits, metadata, eligibility)
-    write_json(qwen_root / "coverage.json", qwen_summary)
+    write_jsonl(fold_root / "fold_assignments.jsonl", assignments)
+    write_balance_csv(fold_root / "fold_balance.csv", splits, metadata, eligibility)
+    write_json(fold_root / "coverage.json", summary)
 
     manifest = {
-        "model": "qwen-2.5",
+        "model": model_name,
         "raw_data": str(raw_path),
         "eligibility": str(eligibility_path),
-        "kfold_root": str(qwen_root),
+        "kfold_root": str(fold_root),
         "num_raw_problem_groups": len(raw_ids),
         "k": args.k,
         "seed": args.seed,
@@ -383,18 +386,18 @@ def main() -> None:
             "strategies": ["EligibilityStrategy", "GEDRangeStrategy", "TopKStrategy"],
             "target_alpha": {"simple": 0.0, "hard": 1.0},
         },
-        "coverage": qwen_summary,
+        "coverage": summary,
         "notes": [
             "Outer test folds cover all raw problem groups exactly once.",
             "Prefix trajectories use the shared eligibility, GED min-max and top-k strategies.",
             "Eligibility labels do not change the raw fold universe.",
         ],
     }
-    write_json(qwen_root / "manifest.json", manifest)
+    write_json(fold_root / "manifest.json", manifest)
 
-    print(f"Built {args.k}-fold Qwen assignment for {len(raw_ids)} raw problem groups")
-    print(f"Training records: {qwen_summary['training_records']}")
-    print(f"Manifest: {qwen_root / 'manifest.json'}")
+    print(f"Built {args.k}-fold {model_name} assignment for {len(raw_ids)} raw problem groups")
+    print(f"Training records: {summary['training_records']}")
+    print(f"Manifest: {fold_root / 'manifest.json'}")
 
 
 if __name__ == "__main__":
