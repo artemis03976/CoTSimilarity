@@ -8,15 +8,13 @@ common:
   problem_dataset: data/canonical_math_paired.jsonl
   fold_root: output/deepseek-math/kfold
   max_seq_length: 2048
-  checkpoint_root: checkpoints/deepseek_math_replay_kfold_seed42
-  result_root: output/deepseek_math_replay_kfold_seed42
+  run_name: deepseek_math_staged_replay_kfold_seed42
   context_layer_idx: 15
   prefix_length: 15
   router_intermediate_dim: 64
   router_dropout: 0.1
 training:
-  router_checkpoint_root: checkpoints/deepseek_math_staged_kfold_seed42
-  prefix_replay_root: output/deepseek_math_replay_inputs_seed42
+  prefix_replay: true
   batch_size: 4
   gradient_accumulation_steps: 4
   max_grad_norm: 1.0

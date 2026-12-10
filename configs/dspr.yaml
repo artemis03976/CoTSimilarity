@@ -8,8 +8,7 @@ common:
   problem_dataset: data/canonical_math_paired.jsonl
   fold_root: output/qwen-2.5/kfold
   max_seq_length: 2048
-  checkpoint_root: checkpoints/qwen_staged_kfold_seed42
-  result_root: output/qwen_staged_kfold_seed42
+  run_name: qwen_staged_kfold_seed42
   context_layer_idx: 15
   prefix_length: 15
   router_intermediate_dim: 64

@@ -94,8 +94,6 @@ def add_early_stopping(callbacks: list[TrainerCallback], patience: int, threshol
 
 
 def load_router_state(model: DSPRModel, checkpoint: Path, device: str) -> None:
-    if checkpoint.is_dir():
-        checkpoint = checkpoint / 'router_trainable.pt'
     if not checkpoint.is_file():
         raise FileNotFoundError(f'Router checkpoint not found: {checkpoint}')
     payload = torch.load(checkpoint, map_location=device)
@@ -359,18 +357,18 @@ def run_prefix_stage(
         model, args, config, train_path, val_path
     )
     collator = default_data_collator
-    if args.prefix_replay_file:
+    if args.prefix_replay:
         if args.fold is None or resampled is not None:
             raise ValueError('Base replay requires a fold and flat prefix trajectory sampling')
         fold_dir = Path(args.kfold_root) / f'fold_{args.fold}'
         train_ids = read_id_manifest(fold_dir / 'train_ids.json')
-        replay = list(read_jsonl(args.prefix_replay_file))
+        replay_path = fold_dir / 'replay.jsonl'
+        replay = list(read_jsonl(replay_path))
         if not replay or any(row['problem_id'] not in train_ids for row in replay):
-            raise ValueError(f'Expected nonempty, training-fold-only replay in {args.prefix_replay_file}')
+            raise ValueError(f'Expected nonempty, training-fold-only replay in {replay_path}')
         collator = PrefixReplayCollator(train_dataset.encode_item, replay, config.seed)
         train_dataset = train_dataset.data  # Select GED or replay before tokenizing each training row.
-        print(f'[prefix] Base replay pool={len(replay)}, 1 in 4 training examples, '
-              f'optimizer step cap={args.prefix_max_steps or "epoch budget"}', flush=True)
+        print(f'[prefix] Base replay pool={len(replay)}, 1 in 4 training examples', flush=True)
     stage_dir = Path(args.output_path) / stage_name
     callbacks: list[TrainerCallback] = [
         TrainingHistoryCallback(write_train_log=True, resampled_dataset=resampled),
@@ -387,7 +385,7 @@ def run_prefix_stage(
         eval_strategy = 'steps' if val_dataset is not None else 'no'
         eval_steps = flat_steps if val_dataset is not None else None
     else:
-        max_steps = args.prefix_max_steps or -1
+        max_steps = -1
         eval_strategy = 'epoch' if val_dataset is not None else 'no'
         eval_steps = None
     training_args = make_training_args(
@@ -481,9 +479,9 @@ def parse_args() -> argparse.Namespace:
         '--prefix-val-data-path', '--prefix_val_data_path', default=None,
         help='Optional refined trajectory validation JSONL. With --fold, defaults to fold_N/val.jsonl.',
     )
-    parser.add_argument('--router-checkpoint', '--router_checkpoint', default=None)
-    parser.add_argument('--prefix-replay-file', help='Prepared Base-correct responses from this training fold')
-    parser.add_argument('--prefix-max-steps', type=int, help='Match the optimizer step cap of a reference flat run')
+    parser.add_argument('--prefix-replay', action=argparse.BooleanOptionalAction, default=False,
+                        help='Use Base-correct answers from this fold\'s replay.jsonl')
+    parser.add_argument('--checkpoint-root', default='checkpoints/staged_dspr')
     parser.add_argument('--output-path', '--output_path', default=None)
     parser.add_argument('--router-learning-rate', '--router_learning_rate', type=float, default=1e-5)
     parser.add_argument('--prefix-learning-rate', '--prefix_learning_rate', type=float, default=4e-5)
@@ -510,22 +508,21 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument('--prefix-trajectory-sampling', '--prefix_trajectory_sampling', choices=('flat', 'random_one'), default='flat')
     parser.add_argument('--gradient-checkpointing', '--gradient_checkpointing', action=argparse.BooleanOptionalAction, default=defaults.gradient_checkpointing)
     return parse_config_args(parser, method='dspr', section='training', aliases={
-        'fold_root': 'kfold_root', 'checkpoint_root': 'output_path',
+        'fold_root': 'kfold_root',
     })
 
 
 def main() -> int:
     args = parse_args()
     if args.output_path is None:
-        args.output_path = 'checkpoints/staged_dspr'
+        root = Path(args.checkpoint_root)
+        args.output_path = str(root / f'fold_{args.fold}' if args.fold is not None else root)
     if args.router_learning_rate <= 0 or args.prefix_learning_rate <= 0:
         raise ValueError('All learning rates must be positive')
     if args.router_weight_decay < 0 or args.prefix_weight_decay < 0:
         raise ValueError('Weight decay must be non-negative')
     if args.warmup_ratio is not None and not 0 <= args.warmup_ratio < 1:
         raise ValueError('warmup_ratio must be in [0, 1)')
-    if args.run_stage == 'prefix' and not args.router_checkpoint:
-        raise ValueError('--router-checkpoint is required when --run-stage prefix')
 
     paths = resolve_data_paths(args)
 
@@ -537,9 +534,8 @@ def main() -> int:
     root.mkdir(parents=True, exist_ok=True)
     write_resolved_config(root / 'training_config.yaml', args)
 
-    router_checkpoint = Path(args.router_checkpoint) if args.router_checkpoint else None
     if args.run_stage in ('all', 'router'):
-        router_checkpoint = run_router_stage(
+        run_router_stage(
             model,
             args,
             config,
@@ -548,8 +544,8 @@ def main() -> int:
             paths['router_val_ids'],
             paths['router_eval_ids'],
         )
-    elif router_checkpoint is not None:
-        load_router_state(model, router_checkpoint, args.device)
+    else:
+        load_router_state(model, root / 'router' / 'router_trainable.pt', args.device)
 
     if args.run_stage in ('all', 'prefix'):
         run_prefix_stage(

@@ -260,8 +260,9 @@ export DSPR_CONFIG="$WORK_DIR/dspr.yaml"
 cp configs/dspr.yaml "$DSPR_CONFIG"
 ```
 
-Set `common.model_name`, `problem_dataset`, `fold_root`, `checkpoint_root`, and
-`result_root` in that copy to your local paths. Training hyperparameters belong in
+Set `common.run_name` once to name the run's checkpoint and prediction directories.
+Set `model_name`, `problem_dataset`, and `fold_root` for the backbone and data.
+Training hyperparameters belong in
 `training`; generation settings belong in `inference`. The launcher runs training
 and held-out generation, then prints the offline scoring and aggregation commands:
 
@@ -293,39 +294,22 @@ python scripts/train.py dspr \
   --router-epochs 20 --prefix-epochs 15
 ```
 
-Use `--run-stage router` for the first stage alone. For the second stage, use `--run-stage prefix --router-checkpoint "$ROUTER_CHECKPOINT"`, where `ROUTER_CHECKPOINT` is your saved router artifact. `--router-context-cache-path` permits reuse of compatible prompt encodings.
+Use `--run-stage router` for the first stage alone. To continue with `--run-stage prefix`, use the same fold and run directory. The prefix stage loads that run's `router/router_trainable.pt`. The full pipeline trains both stages in order for each fold.
 Router ID inputs must be JSON manifests containing an `all` list. Missing manifests
 are errors; router IDs are never inferred from the filtered prefix trajectories.
 An incompatible context cache is also an error: choose a new cache path when
 changing its dataset, model, or context layer.
 
-To reuse saved fold routers, add `--router-checkpoint-root "$ROUTER_CHECKPOINT_ROOT"`.
-Each source fold must contain `fold_N/router/router_trainable.pt` and match the model,
-router architecture and fold assignment. The prefix stage starts with fresh prefixes.
-`--folds 0 --train-only` runs the first fold.
-
-### DeepSeek prefix replay pilot
+### DeepSeek prefix replay
 
 Prepare each fold's valid, correct Base greedy answers on the scoring machine.
-Copy the printed replay input directory to the same relative location on the training
-machine. The pilot uses the saved fold 0 router and replaces one of every four
-training examples with a replay answer. It evaluates both prefixes on all three
-variants of the internal validation groups.
+Copy each `replay.jsonl` into the corresponding `fold_N` split directory on the
+training machine. Replay replaces one in four prefix training examples with a
+Base answer. Each fold trains its own router before training its prefixes.
 
 ```bash
-"$SCORE_PYTHON" scripts/run_deepseek_prefix_pilot.py prepare
-python scripts/run_deepseek_prefix_pilot.py run --gpu 0
-# Copy the printed validation directory back to the scoring machine.
-"$SCORE_PYTHON" scripts/run_deepseek_prefix_pilot.py score
-```
-
-If replay answers more validation questions correctly than both Base and original
-DSPR, reuse the trained fold 0 prefix for held-out inference and train the other folds:
-
-```bash
-CONFIG=configs/dspr_deepseek_replay.yaml
-python scripts/train_kfold.py dspr --config "$CONFIG" --folds 1 2 3 4 --gpus "$GPUS"
-python scripts/run_pipeline.py dspr --config "$CONFIG" --eval-only --gpus "$GPUS"
+"$SCORE_PYTHON" scripts/prepare_prefix_replay.py --config configs/dspr_deepseek_replay.yaml
+python scripts/run_pipeline.py dspr --config configs/dspr_deepseek_replay.yaml --gpus "$GPUS"
 ```
 
 ## 7. SPT and LoRA Pipelines

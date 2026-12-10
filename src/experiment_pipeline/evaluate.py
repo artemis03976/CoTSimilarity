@@ -334,13 +334,13 @@ def resolve_checkpoint(
         if not best_value:
             continue
         best_name = re.split(r"[\\/]", str(best_value).rstrip("\\/"))[-1]
-        for candidate in (Path(str(best_value)), fold_root / best_name):
-            if checkpoint_artifact(candidate, method) is not None:
-                return selected(candidate, {
-                    "method": "trainer_state.best_model_checkpoint", "trainer_state": str(state_path),
-                    "recorded_best_path": str(best_value), "best_metric": state.get("best_metric"),
-                    "checkpoint_step": checkpoint_step(candidate),
-                })
+        candidate = fold_root / best_name
+        if candidate in available:
+            return selected(candidate, {
+                "method": "trainer_state.best_model_checkpoint", "trainer_state": str(state_path),
+                "recorded_best_path": str(best_value), "best_metric": state.get("best_metric"),
+                "checkpoint_step": checkpoint_step(candidate),
+            })
     scored = []
     for directory in available:
         state_path = directory / "trainer_state.json"

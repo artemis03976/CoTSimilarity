@@ -8,8 +8,7 @@ common:
   problem_dataset: data/canonical_math_paired.jsonl
   fold_root: output/qwen-2.5/kfold
   max_seq_length: 2048
-  checkpoint_root: checkpoints/qwen_lora_qv_r1_seed42
-  result_root: output/qwen_lora_qv_r1_seed42
+  run_name: qwen_lora_qv_r1_seed42
 training:
   batch_size: 4
   gradient_accumulation_steps: 4

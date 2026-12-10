@@ -13,7 +13,7 @@ from .io import atomic_text
 SECTIONS = {"common", "training", "inference", "aggregation"}
 COMMON_KEYS = {
     "model_name", "seed", "folds", "gpus", "problem_dataset", "fold_root",
-    "checkpoint_root", "result_root", "prefix_length", "context_layer_idx",
+    "run_name", "checkpoint_root", "result_root", "prefix_length", "context_layer_idx",
     "router_intermediate_dim", "router_dropout", "max_seq_length",
 }
 GENERATION_COMMON_KEYS = {
@@ -41,6 +41,13 @@ def load_experiment(path, method=None):
     unknown = set(payload.get("common", {})) - common_keys
     if unknown:
         raise ValueError(f"Unknown common settings: {sorted(unknown)}")
+    common = payload.get("common", {})
+    if "run_name" in common:
+        name = common["run_name"]
+        if not isinstance(name, str) or not name or name in {".", ".."} or Path(name).name != name:
+            raise ValueError(f"{path}: run_name must be a single directory name")
+        common.setdefault("checkpoint_root", f"checkpoints/{name}")
+        common.setdefault("result_root", f"output/{name}")
     return payload
 
 
