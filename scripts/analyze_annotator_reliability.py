@@ -132,6 +132,9 @@ def audit_inputs(base, canonical_path):
             "recovery_details": recovery_details, "run_recovery_metadata": recovery,
             "final_valid": len(valid[annotator]), "final_invalid": len(data) - len(valid[annotator]),
         }
+    if failures:
+        details = ", ".join(f"{r['annotator']}/{r['sample_id']}: {r['error']}" for r in failures)
+        raise ValueError(f"Complete all annotations before computing agreement: {details}")
     require(len({c["prompts"] for c in configs.values()}) == 1, "Prompt hashes differ")
     provenance["prompt_file_matches_manifests"] = (
         file_identity(REPO_ROOT / "src/data_analysis/annotation/prompts.py")["sha256"] == configs["gpt"]["prompts"])
@@ -199,7 +202,7 @@ def audit_inputs(base, canonical_path):
         "embedding": reference["graph_cache_metadata"]["embedding"],
         "ged_code": reference["inputs"]["code"],
         "passed_checks": ["frozen IDs, questions, responses, segmentation, correctness and validity",
-                          "exact step alignment and legal roles/dependencies (failures retained)",
+                          "complete annotations with aligned steps and legal roles/dependencies for every input",
                           "same prompt hashes in saved manifests", "Qwen batch input fingerprints",
                           "GED DAG/correctness/failure file hashes", "same-annotator anchor source",
                           "GED options, embedding revision and code hashes match across annotators",

@@ -304,6 +304,30 @@ Each source fold must contain `fold_N/router/router_trainable.pt` and match the 
 router architecture and fold assignment. The prefix stage starts with fresh prefixes.
 `--folds 0 --train-only` runs the first fold.
 
+### DeepSeek prefix replay pilot
+
+Prepare each fold's valid, correct Base greedy answers on the scoring machine.
+Copy the printed replay input directory to the same relative location on the training
+machine. The pilot uses the saved fold 0 router and replaces one of every four
+training examples with a replay answer. It evaluates both prefixes on all three
+variants of the internal validation groups.
+
+```bash
+"$SCORE_PYTHON" scripts/run_deepseek_prefix_pilot.py prepare
+python scripts/run_deepseek_prefix_pilot.py run --gpu 0
+# Copy the printed validation directory back to the scoring machine.
+"$SCORE_PYTHON" scripts/run_deepseek_prefix_pilot.py score
+```
+
+If replay answers more validation questions correctly than both Base and original
+DSPR, reuse the trained fold 0 prefix for held-out inference and train the other folds:
+
+```bash
+CONFIG=configs/dspr_deepseek_replay.yaml
+python scripts/train_kfold.py dspr --config "$CONFIG" --folds 1 2 3 4 --gpus "$GPUS"
+python scripts/run_pipeline.py dspr --config "$CONFIG" --eval-only --gpus "$GPUS"
+```
+
 ## 7. SPT and LoRA Pipelines
 
 Both baselines use the same grouped folds and selected trajectories as DSPR. SPT learns a static prompt; LoRA trains adapters. Use separate model and prediction directories for each method.

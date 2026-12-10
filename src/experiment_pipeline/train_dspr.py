@@ -3,8 +3,7 @@
 
 Stage 1 trains the prompt-only router on one example per problem-variant.
 Stage 2 freezes that router and trains the dual prefix on CoT trajectories.
-Prefix training can use predicted mixtures or binary labels; validation and
-default inference always use the predicted continuous mixture.
+Prefix training and validation use the predicted continuous mixture.
 Either stage can also run separately.
 """
 
@@ -21,7 +20,7 @@ from transformers import EarlyStoppingCallback, TrainerCallback, default_data_co
 
 from dspr.config import DSPRConfig
 from dspr.model import DSPRModel
-from dspr_training.dataset import RouterPromptDataset
+from dspr_training.dataset import PrefixReplayCollator, RouterPromptDataset
 from dspr_training.router_cache import load_or_build_router_context_cache
 from dspr_training.router_trainer import RouterPromptTrainer, compute_router_metrics
 from dspr_training.trainer import DSPRTrainer, compute_dspr_metrics
@@ -359,6 +358,19 @@ def run_prefix_stage(
     train_dataset, val_dataset, resampled, flat_steps = build_prefix_datasets(
         model, args, config, train_path, val_path
     )
+    collator = default_data_collator
+    if args.prefix_replay_file:
+        if args.fold is None or resampled is not None:
+            raise ValueError('Base replay requires a fold and flat prefix trajectory sampling')
+        fold_dir = Path(args.kfold_root) / f'fold_{args.fold}'
+        train_ids = read_id_manifest(fold_dir / 'train_ids.json')
+        replay = list(read_jsonl(args.prefix_replay_file))
+        if not replay or any(row['problem_id'] not in train_ids for row in replay):
+            raise ValueError(f'Expected nonempty, training-fold-only replay in {args.prefix_replay_file}')
+        collator = PrefixReplayCollator(train_dataset.encode_item, replay, config.seed)
+        train_dataset = train_dataset.data  # Select GED or replay before tokenizing each training row.
+        print(f'[prefix] Base replay pool={len(replay)}, 1 in 4 training examples, '
+              f'optimizer step cap={args.prefix_max_steps or "epoch budget"}', flush=True)
     stage_dir = Path(args.output_path) / stage_name
     callbacks: list[TrainerCallback] = [
         TrainingHistoryCallback(write_train_log=True, resampled_dataset=resampled),
@@ -375,7 +387,7 @@ def run_prefix_stage(
         eval_strategy = 'steps' if val_dataset is not None else 'no'
         eval_steps = flat_steps if val_dataset is not None else None
     else:
-        max_steps = -1
+        max_steps = args.prefix_max_steps or -1
         eval_strategy = 'epoch' if val_dataset is not None else 'no'
         eval_steps = None
     training_args = make_training_args(
@@ -403,7 +415,7 @@ def run_prefix_stage(
         args=training_args,
         train_dataset=train_dataset,
         eval_dataset=val_dataset,
-        data_collator=default_data_collator,
+        data_collator=collator,
         compute_metrics=compute_dspr_metrics if val_dataset is not None else None,
         callbacks=callbacks,
     )
@@ -470,6 +482,8 @@ def parse_args() -> argparse.Namespace:
         help='Optional refined trajectory validation JSONL. With --fold, defaults to fold_N/val.jsonl.',
     )
     parser.add_argument('--router-checkpoint', '--router_checkpoint', default=None)
+    parser.add_argument('--prefix-replay-file', help='Prepared Base-correct responses from this training fold')
+    parser.add_argument('--prefix-max-steps', type=int, help='Match the optimizer step cap of a reference flat run')
     parser.add_argument('--output-path', '--output_path', default=None)
     parser.add_argument('--router-learning-rate', '--router_learning_rate', type=float, default=1e-5)
     parser.add_argument('--prefix-learning-rate', '--prefix_learning_rate', type=float, default=4e-5)

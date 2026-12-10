@@ -363,6 +363,7 @@ def plot_results(out, pooled):
     matplotlib.use('Agg')
     import matplotlib.pyplot as plt
     from matplotlib import font_manager
+    from matplotlib.ticker import PercentFormatter
     for directory in (Path('/mnt/c/Windows/Fonts'), Path('/usr/share/fonts/truetype/msttcorefonts')):
         if directory.is_dir():
             for path in directory.iterdir():
@@ -383,8 +384,9 @@ def plot_results(out, pooled):
                 ax.errorbar(s['mean'], i + offset, xerr=[[s['mean'] - s['ci_low']], [s['ci_high'] - s['mean']]],
                             fmt='o', color=color, capsize=2, label=v.capitalize() if i == 0 else None)
         ax.set_title(title); ax.set_xlim(0, 1); ax.grid(axis='x', alpha=.2)
-        ax.set_xlabel('Jaccard with 95% CI')
-    axes[0].set_yticks(range(len(PAIRS)), [f'{NAMES[a]}–{NAMES[b]}' for a, b in PAIRS]); axes[0].invert_yaxis()
+        ax.xaxis.set_major_formatter(PercentFormatter(xmax=1, decimals=0, symbol=''))
+        ax.set_xlabel('Jaccard overlap (%)')
+    axes[0].set_yticks(range(len(PAIRS)), [f'{NAMES[a]} / {NAMES[b]}' for a, b in PAIRS]); axes[0].invert_yaxis()
     axes[0].legend(loc='lower left', frameon=False)
     fig.text(.5, .025, 'No top-k cutoff: keep every correct, successfully scored candidate in eligible groups.\n'
              'Eligibility: at least 3 candidates and normalized GED range >= 0.10. Problem-cluster bootstrap.', ha='center', fontsize=9)

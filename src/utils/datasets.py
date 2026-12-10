@@ -47,9 +47,9 @@ class TrajectoryDataset(Dataset):
         return len(self.data)
 
     def __getitem__(self, index):
-        return self._encode_item(self.data[index])
+        return self.encode_item(self.data[index])
 
-    def _encode_item(self, item):
+    def encode_item(self, item):
         prompt_ids = self.encoder.prompt_ids(item['problem'])
         response_ids = self.encoder.token_ids(item['response'])
         input_ids, attention_mask = self.encoder.pad(prompt_ids + response_ids)
@@ -65,7 +65,9 @@ class TrajectoryDataset(Dataset):
             output.update(
                 prompt_input_ids=prompt_input_ids,
                 prompt_attention_mask=prompt_attention_mask,
-                target_alpha=torch.tensor([item['target_alpha']], dtype=torch.float32),
+                # Original replay has no Simple/Hard router label.
+                target_alpha=torch.tensor([-100 if item['variant_type'] == 'original' else item['target_alpha']],
+                                          dtype=torch.float32),
                 variant_type=item['variant_type'],
             )
         return output
@@ -111,4 +113,4 @@ class ProblemResampledDataset(TrajectoryDataset):
         ]
 
     def __getitem__(self, index):
-        return self._encode_item(self.data[self._sampled_indices[index]])
+        return self.encode_item(self.data[self._sampled_indices[index]])

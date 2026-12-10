@@ -1,0 +1,13 @@
+{
+  "latex-workshop.latex.recipe.default": "tectonic",
+  "latex-workshop.latex.search.rootFiles.include": ["docs/ACL2027/latex/main.tex"],
+  "latex-workshop.view.pdf.viewer": "tab",
+  "latex-workshop.synctex.afterBuild.enabled": false,
+  "workbench.editorAssociations": {
+    "**/docs/ICLR2027/latex/main.pdf": "latex-workshop-pdf-hook",
+    "**/docs/ACL2027/latex/main.pdf": "latex-workshop-pdf-hook"
+  },
+  "[latex]": {
+    "editor.wordWrap": "on"
+  }
+}

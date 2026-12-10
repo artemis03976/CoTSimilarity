@@ -94,21 +94,23 @@ class DSPRTrainer(Trainer):
     @staticmethod
     def _accumulate_diagnostics(
         accumulator: dict[str, Any],
-        loss_components: dict[str, float],
+        lm_loss: torch.Tensor,
         alpha: torch.Tensor,
         target_alpha: torch.Tensor,
     ) -> None:
-        alpha_values = alpha.detach().float().reshape(-1).cpu().numpy()
-        target_values = target_alpha.detach().float().reshape(-1).cpu().numpy()
-        sample_count = int(target_values.size)
-        if sample_count == 0:
-            return
-
+        alpha_values = alpha.detach().float().reshape(-1).cpu()
+        target_values = target_alpha.detach().float().reshape(-1).cpu()
+        sample_count = target_values.numel()
         accumulator["sample_count"] += sample_count
-        accumulator["lm_loss_sum"] += loss_components["lm_loss"] * sample_count
-        accumulator["router_loss_sum"] += loss_components["router_loss"] * sample_count
-        accumulator["alpha"].append(alpha_values)
-        accumulator["target_alpha"].append(target_values)
+        accumulator["lm_loss_sum"] += lm_loss.item() * sample_count
+        labelled = target_values != -100
+        if labelled.any():
+            alpha_values, target_values = alpha_values[labelled], target_values[labelled]
+            accumulator["router_loss_sum"] += F.binary_cross_entropy(
+                alpha_values, target_values, reduction="sum",
+            ).item()
+            accumulator["alpha"].append(alpha_values.numpy())
+            accumulator["target_alpha"].append(target_values.numpy())
 
     @staticmethod
     def _summarize_diagnostics(
@@ -118,13 +120,13 @@ class DSPRTrainer(Trainer):
         if sample_count == 0:
             return {}
 
-        alpha = np.concatenate(accumulator["alpha"])
-        target_alpha = np.concatenate(accumulator["target_alpha"])
-        return {
-            "lm_loss": float(accumulator["lm_loss_sum"] / sample_count),
-            "router_loss": float(accumulator["router_loss_sum"] / sample_count),
-            **_binary_router_metrics(alpha, target_alpha),
-        }
+        metrics = {"lm_loss": float(accumulator["lm_loss_sum"] / sample_count)}
+        if accumulator["alpha"]:
+            alpha = np.concatenate(accumulator["alpha"])
+            target_alpha = np.concatenate(accumulator["target_alpha"])
+            metrics["router_loss"] = float(accumulator["router_loss_sum"] / len(alpha))
+            metrics.update(_binary_router_metrics(alpha, target_alpha))
+        return metrics
 
     def compute_loss(self, model, inputs, return_outputs=False, num_items_in_batch=None):
         target_alpha = inputs.pop("target_alpha")
@@ -132,16 +134,7 @@ class DSPRTrainer(Trainer):
         accumulator = self._train_diagnostics if model.training else self._eval_diagnostics
         lm_loss, alpha = model(**inputs)
 
-        # Router BCE remains diagnostic in the prefix stage.
-        with torch.no_grad(), torch.autocast(device_type=alpha.device.type, enabled=False):
-            router_loss = F.binary_cross_entropy(alpha.float(), target_alpha.float()).item()
-        loss_components = {"lm_loss": lm_loss.item(), "router_loss": router_loss}
-        self._accumulate_diagnostics(
-            accumulator,
-            loss_components,
-            alpha,
-            target_alpha,
-        )
+        self._accumulate_diagnostics(accumulator, lm_loss, alpha, target_alpha)
         if not return_outputs:
             return lm_loss
 
@@ -224,4 +217,5 @@ def compute_dspr_metrics(eval_pred: Any) -> dict[str, float]:
         target_alpha = target_alpha[-1]
     target_alpha = np.asarray(target_alpha).reshape(-1)
 
-    return _binary_router_metrics(alpha, target_alpha)
+    labelled = target_alpha != -100
+    return _binary_router_metrics(alpha[labelled], target_alpha[labelled]) if labelled.any() else {}

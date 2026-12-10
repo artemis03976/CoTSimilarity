@@ -21,7 +21,7 @@ from typing import Any, Iterable
 
 from tqdm import tqdm
 from utils.config import parse_config_args, write_resolved_config
-from utils.io import write_json
+from utils.io import read_json, write_json
 from utils.training_progress import parse_progress_event
 from utils.scheduling import parse_gpu_list, run_folds
 
@@ -278,11 +278,20 @@ def build_train_command(
         command.extend([f"--{name}", str(getattr(args, name))])
     command.append("--gradient_checkpointing" if args.gradient_checkpointing else "--no-gradient_checkpointing")
     if method == "dspr":
+        if args.prefix_replay_root:
+            replay = resolve_path(args.prefix_replay_root) / f"fold_{spec.fold}.jsonl"
+            if not replay.is_file():
+                raise FileNotFoundError(f"Prepare the fold's Base replay answers first: {replay}")
+            command.extend(["--prefix-replay-file", str(replay)])
         if args.router_checkpoint_root:
             router_checkpoint = Path(args.router_checkpoint_root) / f"fold_{spec.fold}" / "router" / "router_trainable.pt"
             if not router_checkpoint.is_file():
                 raise FileNotFoundError(f"Saved fold router not found: {router_checkpoint}")
             command.extend(["--router-checkpoint", str(router_checkpoint)])
+            if args.prefix_replay_root:
+                original = read_json(router_checkpoint.parents[1] / "run_status.json")
+                budget = original["stage_results"]["prefix"]["total_steps"]
+                command.extend(["--prefix-max-steps", str(budget)])
         if args.router_positive_weight is not None:
             command.extend(["--router_positive_weight", str(args.router_positive_weight)])
         name = "warmup_steps" if args.warmup_ratio is None else "warmup_ratio"
@@ -321,6 +330,7 @@ def parse_args(method: str = "dspr", argv: list[str] | None = None) -> argparse.
     warmup.add_argument("--warmup-ratio", type=float, default=0.05 if method == "lora" else None)
     if method == "dspr":
         parser.add_argument("--problem-dataset", "--problem_dataset", default="data/canonical_math_paired.jsonl")
+        parser.add_argument("--prefix-replay-root", help="Prepared Base-correct replay files, one fold_N.jsonl per fold")
         parser.add_argument(
             "--router-checkpoint-root", default=None,
             help="Reuse fold_N/router/router_trainable.pt from this run and train fresh prefixes only.",
