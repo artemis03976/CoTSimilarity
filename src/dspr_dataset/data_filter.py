@@ -52,11 +52,7 @@ class EligibilityStrategy:
 
 @dataclass(frozen=True)
 class CheapScreenStrategy:
-    """Require a valid original anchor and enough valid correct paths on both variants.
-
-    This pre-DAG screen neither requires original correctness nor applies GED
-    range/ranking. Records are summarized without modifying their contents.
-    """
+    """Screen each perturbation independently against the shared valid Original anchor."""
 
     min_correct_samples: int = 3
 
@@ -87,21 +83,6 @@ class CheapScreenStrategy:
             'unique_valid_response_count': len(responses),
         }
 
-    def classify(self, original_valid: bool, simple_count: int, hard_count: int) -> str:
-        if not original_valid:
-            return 'invalid_original'
-        simple_ok = self.eligibility.accepts_count(simple_count)
-        hard_ok = self.eligibility.accepts_count(hard_count)
-        if simple_ok and hard_ok:
-            return 'pair_candidate'
-        if simple_ok:
-            return 'simple_only'
-        if hard_ok:
-            return 'hard_only'
-        if simple_count or hard_count:
-            return 'insufficient_correct'
-        return 'no_correct'
-
     def evaluate(self, record: Dict) -> Dict:
         stats = {
             variant: self.sample_stats(record.get(variant, {}).get('samples', []))
@@ -110,15 +91,27 @@ class CheapScreenStrategy:
         original_valid = stats['original']['valid_count'] > 0
         original_samples = record.get('original', {}).get('samples', [])
         original_correct = bool(original_samples and original_samples[0].get('correct'))
-        category = self.classify(
-            original_valid, stats['simple']['correct_count'], stats['hard']['correct_count'],
-        )
+        variants = [
+            variant for variant in VARIANTS
+            if original_valid and self.eligibility.accepts_count(stats[variant]['correct_count'])
+        ]
+        if not original_valid:
+            category = 'invalid_original'
+        elif len(variants) == len(VARIANTS):
+            category = 'pair_candidate'
+        elif variants:
+            category = f'{variants[0]}_only'
+        elif any(stats[v]['correct_count'] for v in VARIANTS):
+            category = 'insufficient_correct'
+        else:
+            category = 'no_correct'
         return {
             **stats,
             'original_valid': original_valid,
             'original_correct': original_valid and original_correct,
             'category': category,
-            'pre_eligible': category == 'pair_candidate',
+            'pre_eligible_variants': variants,
+            'pre_eligible': bool(variants),
         }
 
 

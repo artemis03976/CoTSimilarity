@@ -355,6 +355,9 @@ def main() -> None:
     write_balance_csv(fold_root / "fold_balance.csv", splits, metadata, eligibility)
     write_json(fold_root / "coverage.json", summary)
 
+    strategies = ["EligibilityStrategy", "GEDRangeStrategy"]
+    if eligibility_payload["top_k"] is not None:
+        strategies.append("TopKStrategy")
     manifest = {
         "model": model_name,
         "raw_data": str(raw_path),
@@ -383,13 +386,12 @@ def main() -> None:
         "training": {
             "source": curation["source_file"],
             "filter": "dspr_dataset.data_filter.select_trajectories_by_ged",
-            "strategies": ["EligibilityStrategy", "GEDRangeStrategy", "TopKStrategy"],
+            "strategies": strategies,
             "target_alpha": {"simple": 0.0, "hard": 1.0},
         },
         "coverage": summary,
         "notes": [
             "Outer test folds cover all raw problem groups exactly once.",
-            "Prefix trajectories use the shared eligibility, GED min-max and top-k strategies.",
             "Eligibility labels do not change the raw fold universe.",
         ],
     }

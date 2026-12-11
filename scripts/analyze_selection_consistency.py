@@ -491,7 +491,10 @@ def write_report(args, manifest, coverage, summary, pooled, decisions):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--data-root', type=Path, default=ROOT / 'output/qwen-2.5/multiple_n16')
+    model_root = ROOT / 'output/qwen-2.5'
+    frozen_inputs = model_root / 'reliability_audit/n16_selection_no_topk/inputs'
+    parser.add_argument('--data-root', type=Path,
+                        default=frozen_inputs if frozen_inputs.is_dir() else model_root / 'multiple_n16')
     parser.add_argument('--eligibility-config', type=Path, default=ROOT / 'output/qwen-2.5/eligible_problem.json')
     parser.add_argument('--canonical', type=Path, default=ROOT / 'data/canonical_math_paired.jsonl')
     parser.add_argument('--output-dir', type=Path, default=ROOT / 'output/qwen-2.5/reliability_audit/n16_selection_no_topk')

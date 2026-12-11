@@ -3,10 +3,9 @@
 
 The screen only uses information already available in ``all_records.jsonl``:
 quality validity, answer correctness, and the validity of the greedy original
-anchor.  It deliberately does not inspect DAGs or compute GED.  A problem is
-pre-eligible when its original anchor is valid and both perturbation variants
-have at least ``--min-correct`` valid correct trajectories (default: three).
-Thresholds below three are not supported.
+anchor. With a valid anchor, Simple and Hard each qualify with at least
+``--min-correct`` valid correct trajectories of their own (default: three).
+The export preserves the anchor and all samples of each qualifying variant.
 
 The only screened dataset is ``pre_eligible_set.jsonl``. Diagnostic rows and
 counts are saved in ``screening_summary.jsonl`` and ``screening_manifest.json``.
@@ -28,7 +27,10 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "src"))
 
 from utils.io import read_jsonl, write_json, write_jsonl  # noqa: E402
-from dspr_dataset.data_filter import CheapScreenStrategy  # noqa: E402
+from dspr_dataset.data_filter import CheapScreenStrategy, VARIANTS  # noqa: E402
+
+
+PROTOCOL = "per_variant_cheap_screen"
 
 
 def problem_id(row: dict[str, Any]) -> int:
@@ -52,13 +54,13 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--output-dir",
-        default="output/qwen-2.5/multiple_n16/pre_eligible",
+        help="Defaults to pre_eligible beside the input file",
     )
     parser.add_argument(
         "--min-correct",
         type=int,
         default=3,
-        help="Correct valid trajectories required on each variant (minimum/default: 3)",
+        help="Correct valid trajectories required for a variant to qualify (minimum/default: 3)",
     )
     return parser.parse_args()
 
@@ -67,7 +69,8 @@ def main() -> int:
     args = parse_args()
     input_path = Path(args.input)
     canonical_path = Path(args.canonical)
-    output_dir = Path(args.output_dir)
+    output_dir = Path(args.output_dir) if args.output_dir else input_path.parent / "pre_eligible"
+    manifest_path = output_dir / "screening_manifest.json"
     screen_strategy = CheapScreenStrategy(min_correct_samples=args.min_correct)
 
     records = list(read_jsonl(input_path))
@@ -94,6 +97,7 @@ def main() -> int:
         seen.add(pid)
 
         screen = screen_strategy.evaluate(row)
+        variants = screen["pre_eligible_variants"]
         original_stats = screen["original"]
         simple_stats = screen["simple"]
         hard_stats = screen["hard"]
@@ -127,12 +131,17 @@ def main() -> int:
             "original_valid": original_valid,
             "simple": simple_stats,
             "hard": hard_stats,
+            "pre_eligible_variants": variants,
             "pre_eligible": screen["pre_eligible"],
         }
         summaries.append(summary)
 
-        if screen["pre_eligible"]:
-            pre_eligible.append(row)
+        if variants:
+            candidate = row.copy()
+            for variant in VARIANTS:
+                if variant not in variants and variant in candidate:
+                    candidate[variant] = {**row[variant], "samples": []}
+            pre_eligible.append(candidate)
 
     output_dir.mkdir(parents=True, exist_ok=True)
     write_jsonl(output_dir / "pre_eligible_set.jsonl", pre_eligible)
@@ -140,19 +149,22 @@ def main() -> int:
 
     manifest = {
         "status": "completed",
-        "protocol": "cheap_quality_correctness_screen",
+        "protocol": PROTOCOL,
         "input": str(input_path),
         "canonical_metadata": str(canonical_path),
         "min_correct_per_variant": args.min_correct,
         "candidate_definition": (
-            "original has at least one valid anchor and both simple and hard "
-            f"have at least {args.min_correct} valid correct trajectories"
+            "With a valid Original anchor, each perturbation qualifies independently "
+            f"with at least {args.min_correct} valid correct trajectories on that variant."
         ),
         "counts": {
             "input_groups": len(records),
             "original_valid": aggregate["original_valid"],
             "original_invalid": len(records) - aggregate["original_valid"],
             "pre_eligible_groups": len(pre_eligible),
+            "pre_eligible_variants": {
+                v: sum(v in row["pre_eligible_variants"] for row in summaries) for v in VARIANTS
+            },
             "pre_eligible_records_written": len(pre_eligible),
             "answer_unknown_samples": aggregate["answer_unknown_samples"],
         },
@@ -175,7 +187,7 @@ def main() -> int:
             "Input all_records.jsonl was not modified.",
         ],
     }
-    write_json(output_dir / "screening_manifest.json", manifest)
+    write_json(manifest_path, manifest)
 
     print(json.dumps({"counts": manifest["counts"], "categories": manifest["categories"]}, ensure_ascii=False))
     print(f"Pre-eligible set: {output_dir / 'pre_eligible_set.jsonl'}")

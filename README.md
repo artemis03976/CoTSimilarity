@@ -138,14 +138,14 @@ new materialisation to pending scores; score it before further selection.
 
 ## 2. Cheap Screening
 
-Require a valid Original anchor and at least three valid, correct trajectories on each perturbation variant. This stage does not use GED or require the Original answer to be correct.
+With a valid Original anchor, screen Simple and Hard independently. A variant qualifies when at least three of its own trajectories are valid and correct. The screened record keeps the shared Original anchor and all samples of each qualifying variant. The other variant's sample list is empty if it falls below the threshold.
 
 ```bash
 python scripts/cheap_screen.py \
   --input "$SAMPLED_RECORDS" --canonical "$PROBLEM_DATASET" \
-  --output-dir "$WORK_DIR/screening" --min-correct 3
+  --output-dir "$WORK_DIR/pre_eligible" --min-correct 3
 
-export CANDIDATE_RECORDS="/path/to/screened-candidates.jsonl"
+export CANDIDATE_RECORDS="$WORK_DIR/pre_eligible/pre_eligible_set.jsonl"
 ```
 
 Keep the full sampled dataset for the held-out problem universe; the screened subset controls annotation and supervision preparation.

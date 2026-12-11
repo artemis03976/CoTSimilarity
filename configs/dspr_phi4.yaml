@@ -6,9 +6,9 @@ common:
   folds: [0, 1, 2, 3, 4]
   gpus: auto
   problem_dataset: data/canonical_math_paired.jsonl
-  fold_root: output/phi-4/kfold
+  fold_root: output/phi-4/multiple_n16/kfold
   max_seq_length: 2048
-  run_name: phi4_staged_kfold_seed42
+  run_name: phi4_kfold
   context_layer_idx: 15
   prefix_length: 15
   router_intermediate_dim: 64
