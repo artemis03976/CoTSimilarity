@@ -495,13 +495,16 @@ def main():
     frozen_inputs = model_root / 'reliability_audit/n16_selection_no_topk/inputs'
     parser.add_argument('--data-root', type=Path,
                         default=frozen_inputs if frozen_inputs.is_dir() else model_root / 'multiple_n16')
-    parser.add_argument('--eligibility-config', type=Path, default=ROOT / 'output/qwen-2.5/eligible_problem.json')
+    parser.add_argument('--eligibility-config', type=Path)
     parser.add_argument('--canonical', type=Path, default=ROOT / 'data/canonical_math_paired.jsonl')
     parser.add_argument('--output-dir', type=Path, default=ROOT / 'output/qwen-2.5/reliability_audit/n16_selection_no_topk')
     parser.add_argument('--report', type=Path, help='Per-run report path (default: OUTPUT_DIR/report.md)')
     parser.add_argument('--bootstrap-samples', type=int, default=10000)
     parser.add_argument('--seed', type=int, default=42)
     args = parser.parse_args()
+    if args.eligibility_config is None:
+        local_config = args.data_root / 'eligible_problem.json'
+        args.eligibility_config = local_config if local_config.is_file() else model_root / 'eligible_problem.json'
     if args.report is None:
         args.report = args.output_dir / 'report.md'
     if args.bootstrap_samples < 1:

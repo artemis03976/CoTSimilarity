@@ -1,38 +1,10 @@
-"""DSPR router prompts and prefix replay batching."""
+"""Canonical prompt data for the DSPR router stage."""
 
-import random
 import torch
 from torch.utils.data import Dataset
-from transformers import default_data_collator
 
 from utils.datasets import PromptEncoder
 from utils.io import read_jsonl
-
-
-class PrefixReplayCollator:
-    """Replace every fourth training example with one from a shuffled replay pool."""
-
-    def __init__(self, encode_item, replay, seed):
-        self.encode_item = encode_item
-        self.replay = replay
-        self.remaining = []
-        self.rng = random.Random(seed)
-        self.seen = 0
-
-    def __call__(self, rows):
-        # Validation uses the ordinary, already encoded GED dataset.
-        if 'input_ids' in rows[0]:
-            return default_data_collator(rows)
-        batch = []
-        for row in rows:
-            self.seen += 1
-            if self.seen % 4 == 0:
-                if not self.remaining:
-                    self.remaining = self.replay.copy()
-                    self.rng.shuffle(self.remaining)
-                row = self.remaining.pop()
-            batch.append(self.encode_item(row))
-        return default_data_collator(batch)
 
 
 def router_prompt_key(item):

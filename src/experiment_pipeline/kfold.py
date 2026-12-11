@@ -278,11 +278,6 @@ def build_train_command(
         command.extend([f"--{name}", str(getattr(args, name))])
     command.append("--gradient_checkpointing" if args.gradient_checkpointing else "--no-gradient_checkpointing")
     if method == "dspr":
-        if args.prefix_replay:
-            replay = Path(spec.train_data).with_name("replay.jsonl")
-            if not replay.is_file():
-                raise FileNotFoundError(f"Prepare the fold's Base replay answers first: {replay}")
-            command.append("--prefix-replay")
         if args.router_positive_weight is not None:
             command.extend(["--router_positive_weight", str(args.router_positive_weight)])
         name = "warmup_steps" if args.warmup_ratio is None else "warmup_ratio"
@@ -321,8 +316,6 @@ def parse_args(method: str = "dspr", argv: list[str] | None = None) -> argparse.
     warmup.add_argument("--warmup-ratio", type=float, default=0.05 if method == "lora" else None)
     if method == "dspr":
         parser.add_argument("--problem-dataset", "--problem_dataset", default="data/canonical_math_paired.jsonl")
-        parser.add_argument("--prefix-replay", action=argparse.BooleanOptionalAction, default=False,
-                            help="Mix in Base-correct answers from fold_N/replay.jsonl")
         parser.add_argument("--context-layer-idx", type=int, default=15)
         parser.add_argument("--prefix-length", type=int, default=15)
         parser.add_argument("--router-intermediate-dim", type=int, default=64)
@@ -432,8 +425,7 @@ def main(method: str = "dspr", argv: list[str] | None = None) -> int:
     print(f"Method: {method}; model: {args.model_name}; seed: {args.seed}")
     print(f"Folds: {folds}; GPUs: {gpu_ids}; output: {output_root}")
     if method == "dspr":
-        print(f"Training a router and prefixes per fold. Prefix sampling={args.prefix_trajectory_sampling}, "
-              f"Base replay={args.prefix_replay}")
+        print(f"Training a router and prefixes per fold. Prefix sampling={args.prefix_trajectory_sampling}")
     for spec in specs:
         print(f"[fold {spec.fold}] GPU {spec.gpu} -> {spec.output_path}")
     manifest = {

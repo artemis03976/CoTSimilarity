@@ -103,14 +103,11 @@ class DSPRTrainer(Trainer):
         sample_count = target_values.numel()
         accumulator["sample_count"] += sample_count
         accumulator["lm_loss_sum"] += lm_loss.item() * sample_count
-        labelled = target_values != -100
-        if labelled.any():
-            alpha_values, target_values = alpha_values[labelled], target_values[labelled]
-            accumulator["router_loss_sum"] += F.binary_cross_entropy(
-                alpha_values, target_values, reduction="sum",
-            ).item()
-            accumulator["alpha"].append(alpha_values.numpy())
-            accumulator["target_alpha"].append(target_values.numpy())
+        accumulator["router_loss_sum"] += F.binary_cross_entropy(
+            alpha_values, target_values, reduction="sum",
+        ).item()
+        accumulator["alpha"].append(alpha_values.numpy())
+        accumulator["target_alpha"].append(target_values.numpy())
 
     @staticmethod
     def _summarize_diagnostics(
@@ -120,13 +117,12 @@ class DSPRTrainer(Trainer):
         if sample_count == 0:
             return {}
 
-        metrics = {"lm_loss": float(accumulator["lm_loss_sum"] / sample_count)}
-        if accumulator["alpha"]:
-            alpha = np.concatenate(accumulator["alpha"])
-            target_alpha = np.concatenate(accumulator["target_alpha"])
-            metrics["router_loss"] = float(accumulator["router_loss_sum"] / len(alpha))
-            metrics.update(_binary_router_metrics(alpha, target_alpha))
-        return metrics
+        return {
+            "lm_loss": float(accumulator["lm_loss_sum"] / sample_count),
+            "router_loss": float(accumulator["router_loss_sum"] / sample_count),
+            **_binary_router_metrics(np.concatenate(accumulator["alpha"]),
+                                     np.concatenate(accumulator["target_alpha"])),
+        }
 
     def compute_loss(self, model, inputs, return_outputs=False, num_items_in_batch=None):
         target_alpha = inputs.pop("target_alpha")
@@ -217,5 +213,4 @@ def compute_dspr_metrics(eval_pred: Any) -> dict[str, float]:
         target_alpha = target_alpha[-1]
     target_alpha = np.asarray(target_alpha).reshape(-1)
 
-    labelled = target_alpha != -100
-    return _binary_router_metrics(alpha[labelled], target_alpha[labelled]) if labelled.any() else {}
+    return _binary_router_metrics(alpha, target_alpha)

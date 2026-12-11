@@ -300,18 +300,6 @@ are errors; router IDs are never inferred from the filtered prefix trajectories.
 An incompatible context cache is also an error: choose a new cache path when
 changing its dataset, model, or context layer.
 
-### DeepSeek prefix replay
-
-Prepare each fold's valid, correct Base greedy answers on the scoring machine.
-Copy each `replay.jsonl` into the corresponding `fold_N` split directory on the
-training machine. Replay replaces one in four prefix training examples with a
-Base answer. Each fold trains its own router before training its prefixes.
-
-```bash
-"$SCORE_PYTHON" scripts/prepare_prefix_replay.py --config configs/dspr_deepseek_replay.yaml
-python scripts/run_pipeline.py dspr --config configs/dspr_deepseek_replay.yaml --gpus "$GPUS"
-```
-
 ## 7. SPT and LoRA Pipelines
 
 Both baselines use the same grouped folds and selected trajectories as DSPR. SPT learns a static prompt; LoRA trains adapters. Use separate model and prediction directories for each method.

@@ -65,9 +65,7 @@ class TrajectoryDataset(Dataset):
             output.update(
                 prompt_input_ids=prompt_input_ids,
                 prompt_attention_mask=prompt_attention_mask,
-                # Original replay has no Simple/Hard router label.
-                target_alpha=torch.tensor([-100 if item['variant_type'] == 'original' else item['target_alpha']],
-                                          dtype=torch.float32),
+                target_alpha=torch.tensor([item['target_alpha']], dtype=torch.float32),
                 variant_type=item['variant_type'],
             )
         return output

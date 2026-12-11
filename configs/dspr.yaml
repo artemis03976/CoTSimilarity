@@ -6,7 +6,7 @@ common:
   folds: [0, 1, 2, 3, 4]
   gpus: auto
   problem_dataset: data/canonical_math_paired.jsonl
-  fold_root: output/qwen-2.5/multiple_n16/kfold
+  fold_root: output/qwen-2.5/kfold
   max_seq_length: 2048
   run_name: qwen_kfold
   context_layer_idx: 15
